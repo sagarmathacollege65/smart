@@ -1,0 +1,505 @@
+{
+  "entities": {
+    "CitizenApplication": {
+      "title": "CitizenApplication",
+      "description": "A citizen service application or grievance report stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "refId": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 32,
+          "pattern": "^IN-CS-[0-9]{4}-[A-Z0-9]{4,8}$",
+          "description": "Unique human-readable application tracking ID."
+        },
+        "applicantUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the citizen applicant."
+        },
+        "applicantName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120,
+          "description": "Full name of the applicant."
+        },
+        "categoryId": {
+          "type": "string",
+          "enum": ["ward_office", "municipality", "grievances", "allowances", "agriculture", "certificates"],
+          "description": "Top-level Citizen Services category ID."
+        },
+        "serviceId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9_]+$",
+          "description": "Specific service identifier within the category."
+        },
+        "serviceTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140,
+          "description": "Display title of the service."
+        },
+        "municipality": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Municipality or local body name."
+        },
+        "wardNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Ward number selected by the applicant."
+        },
+        "locationDetails": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 240,
+          "description": "Tole, landmark, or road segment location."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Additional citizen details or issue description."
+        },
+        "formFields": {
+          "type": "object",
+          "description": "Service-specific structured key/value fields (max 15 keys)."
+        },
+        "checkedDocuments": {
+          "type": "array",
+          "description": "Checklist items confirmed by the applicant (max 15)."
+        },
+        "uploadedDocuments": {
+          "type": "array",
+          "description": "Metadata for uploaded photos and documents (max 10; no raw base64)."
+        },
+        "requiresMunicipality": {
+          "type": "boolean",
+          "description": "Whether the application requires Nagarpalika verification after Ward review."
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "submitted",
+            "ward_reviewing",
+            "correction_requested",
+            "forwarded_to_municipality",
+            "approved",
+            "rejected"
+          ],
+          "description": "Current workflow state."
+        },
+        "wardOfficerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of the reviewing ward officer."
+        },
+        "wardRemarks": {
+          "type": "string",
+          "maxLength": 600,
+          "description": "Remarks from the ward officer."
+        },
+        "municipalityOfficerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of the reviewing municipality officer."
+        },
+        "municipalityRemarks": {
+          "type": "string",
+          "maxLength": 600,
+          "description": "Remarks from the municipality officer."
+        },
+        "contributionPointsAwarded": {
+          "type": "integer",
+          "description": "Civic contribution points awarded for verified reports (0 to 50). Does not affect benefit eligibility."
+        },
+        "isDemoData": {
+          "type": "boolean",
+          "description": "Flags fictional demo government programs."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when submitted."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest update."
+        }
+      },
+      "required": [
+        "refId",
+        "applicantUid",
+        "applicantName",
+        "categoryId",
+        "serviceId",
+        "serviceTitle",
+        "municipality",
+        "wardNumber",
+        "locationDetails",
+        "notes",
+        "formFields",
+        "checkedDocuments",
+        "uploadedDocuments",
+        "requiresMunicipality",
+        "status",
+        "wardOfficerUid",
+        "wardRemarks",
+        "municipalityOfficerUid",
+        "municipalityRemarks",
+        "contributionPointsAwarded",
+        "isDemoData",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CitizenNotification": {
+      "title": "CitizenNotification",
+      "description": "Workflow status update notification delivered to a citizen.",
+      "type": "object",
+      "properties": {
+        "recipientUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "applicationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "refId": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 32
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "submitted",
+            "ward_reviewing",
+            "correction_requested",
+            "forwarded_to_municipality",
+            "approved",
+            "rejected"
+          ]
+        },
+        "isRead": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "recipientUid",
+        "applicationId",
+        "refId",
+        "title",
+        "message",
+        "status",
+        "isRead",
+        "createdAt"
+      ]
+    },
+    "CitizenProfile": {
+      "title": "CitizenProfile",
+      "description": "Non-PII civic participation profile storing citizen contribution points.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "contributionPoints": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "contributionPoints", "updatedAt"]
+    },
+    "OfficerAssignment": {
+      "title": "OfficerAssignment",
+      "description": "Admin-managed role assignment for a ward or municipality officer.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "municipality": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "wardNumber": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "assignedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "municipality", "assignedBy", "createdAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Government announcement, alert, notice, or event supporting bilingual EN/NE content, targeting, workflow approvals, and real analytics.",
+      "type": "object",
+      "properties": {
+        "titleEn": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "titleNe": { "type": "string", "maxLength": 220 },
+        "summaryEn": { "type": "string", "minLength": 2, "maxLength": 400 },
+        "summaryNe": { "type": "string", "maxLength": 500 },
+        "detailsEn": { "type": "string", "minLength": 2, "maxLength": 4000 },
+        "detailsNe": { "type": "string", "maxLength": 5000 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "benefits",
+            "holidays",
+            "weather",
+            "agriculture",
+            "infrastructure",
+            "education",
+            "health",
+            "municipal",
+            "events"
+          ]
+        },
+        "priority": {
+          "type": "string",
+          "enum": ["emergency", "important", "general", "information"]
+        },
+        "locationScope": {
+          "type": "string",
+          "enum": [
+            "nepal",
+            "province",
+            "district",
+            "municipality",
+            "rural_municipality",
+            "ward"
+          ]
+        },
+        "province": { "type": "string", "maxLength": 80 },
+        "district": { "type": "string", "maxLength": 80 },
+        "municipality": { "type": "string", "maxLength": 120 },
+        "wardNumber": { "type": "string", "maxLength": 32 },
+        "status": {
+          "type": "string",
+          "enum": [
+            "draft",
+            "pending_approval",
+            "correction_requested",
+            "approved",
+            "published",
+            "expired",
+            "archived"
+          ]
+        },
+        "isPinned": { "type": "boolean" },
+        "isDemoData": { "type": "boolean" },
+        "issuingOffice": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "contactInfo": { "type": "string", "maxLength": 240 },
+        "sourceUrl": { "type": "string", "maxLength": 300 },
+        "eligibility": { "type": "string", "maxLength": 1000 },
+        "requiredDocuments": {
+          "type": "array",
+          "description": "List of required documents (max 15)."
+        },
+        "attachments": {
+          "type": "array",
+          "description": "Metadata for attached PDF/image notices (max 10; no base64)."
+        },
+        "actionLabel": { "type": "string", "maxLength": 80 },
+        "actionKind": {
+          "type": "string",
+          "enum": ["none", "service", "infrastructure", "environment", "mobility", "waste"]
+        },
+        "actionCategoryId": { "type": "string", "maxLength": 40 },
+        "actionServiceId": { "type": "string", "maxLength": 64 },
+        "publishAtIso": { "type": "string", "maxLength": 40 },
+        "expiresAtIso": { "type": "string", "maxLength": 40 },
+        "eventDateIso": { "type": "string", "maxLength": 40 },
+        "approvalRemarks": { "type": "string", "maxLength": 600 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "approvedByUid": { "type": "string", "maxLength": 128 },
+        "publishedByUid": { "type": "string", "maxLength": 128 },
+        "editedByUid": { "type": "string", "maxLength": 128 },
+        "viewCount": { "type": "integer" },
+        "uniqueReadersCount": { "type": "integer" },
+        "relatedApplicationsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "titleEn",
+        "titleNe",
+        "summaryEn",
+        "summaryNe",
+        "detailsEn",
+        "detailsNe",
+        "category",
+        "priority",
+        "locationScope",
+        "province",
+        "district",
+        "municipality",
+        "wardNumber",
+        "status",
+        "isPinned",
+        "isDemoData",
+        "issuingOffice",
+        "contactInfo",
+        "sourceUrl",
+        "eligibility",
+        "requiredDocuments",
+        "attachments",
+        "actionLabel",
+        "actionKind",
+        "actionCategoryId",
+        "actionServiceId",
+        "publishAtIso",
+        "expiresAtIso",
+        "eventDateIso",
+        "approvalRemarks",
+        "createdByUid",
+        "approvedByUid",
+        "publishedByUid",
+        "editedByUid",
+        "viewCount",
+        "uniqueReadersCount",
+        "relatedApplicationsCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AnnouncementUserState": {
+      "title": "AnnouncementUserState",
+      "description": "Per-citizen read state, bookmarks, location targeting, and notification preferences.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "readIds": { "type": "array" },
+        "savedIds": { "type": "array" },
+        "viewedIds": { "type": "array" },
+        "dismissedBannerIds": { "type": "array" },
+        "subscribedCategories": { "type": "array" },
+        "province": { "type": "string", "maxLength": 80 },
+        "district": { "type": "string", "maxLength": 80 },
+        "municipality": { "type": "string", "maxLength": 120 },
+        "wardNumber": { "type": "string", "maxLength": 32 },
+        "preferredLanguage": { "type": "string", "enum": ["en", "ne"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "readIds",
+        "savedIds",
+        "viewedIds",
+        "dismissedBannerIds",
+        "subscribedCategories",
+        "province",
+        "district",
+        "municipality",
+        "wardNumber",
+        "preferredLanguage",
+        "updatedAt"
+      ]
+    },
+    "AnnouncementAuditLog": {
+      "title": "AnnouncementAuditLog",
+      "description": "Immutable officer workflow audit log for announcements.",
+      "type": "object",
+      "properties": {
+        "announcementId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "action": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "fromStatus": { "type": "string", "maxLength": 40 },
+        "toStatus": { "type": "string", "maxLength": 40 },
+        "remarks": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "announcementId",
+        "actorUid",
+        "action",
+        "fromStatus",
+        "toStatus",
+        "remarks",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/citizenApplications/{applicationId}": {
+      "schema": { "$ref": "#/entities/CitizenApplication" },
+      "description": "All citizen service applications and grievance reports across the five categories."
+    },
+    "/citizenNotifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/CitizenNotification" },
+      "description": "Per-citizen workflow status notifications."
+    },
+    "/citizenProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/CitizenProfile" },
+      "description": "Non-PII citizen contribution points ledger."
+    },
+    "/wardOfficers/{userId}": {
+      "schema": { "$ref": "#/entities/OfficerAssignment" },
+      "description": "Trusted registry of Ward Officers managed solely by admins."
+    },
+    "/municipalityOfficers/{userId}": {
+      "schema": { "$ref": "#/entities/OfficerAssignment" },
+      "description": "Trusted registry of Municipality Officers managed solely by admins."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/OfficerAssignment" },
+      "description": "Trusted registry of Platform Admins."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Official bilingual government announcements, alerts, schedules, and events."
+    },
+    "/announcementUserState/{userId}": {
+      "schema": { "$ref": "#/entities/AnnouncementUserState" },
+      "description": "Per-citizen announcement read status, bookmarks, location, and preferences."
+    },
+    "/announcementAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AnnouncementAuditLog" },
+      "description": "Immutable officer workflow audit history for announcements."
+    }
+  }
+}

@@ -1,0 +1,828 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net — default deny all paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Reusable Hardened Primitives ----------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser()
+        && request.auth.token.email == 'coordinator.sagarmatha@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isWardOfficer() {
+      return isAdmin()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/wardOfficers/$(request.auth.uid)));
+    }
+
+    function isMunicipalityOfficer() {
+      return isAdmin()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/municipalityOfficers/$(request.auth.uid)));
+    }
+
+    function isValidStatus(status) {
+      return status in [
+        'submitted',
+        'ward_reviewing',
+        'correction_requested',
+        'forwarded_to_municipality',
+        'approved',
+        'rejected'
+      ];
+    }
+
+    function isValidCategory(categoryId) {
+      return categoryId in [
+        'ward_office',
+        'municipality',
+        'grievances',
+        'allowances',
+        'agriculture',
+        'certificates'
+      ];
+    }
+
+    function isBoundedStringList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isBoundedDocList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (
+          arr[0] is map
+          && arr[0].keys().hasAll(['name', 'kind', 'sizeKb'])
+          && arr[0].keys().hasOnly(['name', 'kind', 'sizeKb'])
+          && arr[0].name is string && arr[0].name.size() <= 160
+          && arr[0].kind is string && arr[0].kind.size() <= 40
+          && arr[0].sizeKb is number && arr[0].sizeKb >= 0 && arr[0].sizeKb <= 20480
+        ));
+    }
+
+    // ---------- Entity Validation Blueprints ----------
+    function isValidApplication(data) {
+      return data.keys().hasAll([
+          'refId',
+          'applicantUid',
+          'applicantName',
+          'categoryId',
+          'serviceId',
+          'serviceTitle',
+          'municipality',
+          'wardNumber',
+          'locationDetails',
+          'notes',
+          'formFields',
+          'checkedDocuments',
+          'uploadedDocuments',
+          'requiresMunicipality',
+          'status',
+          'wardOfficerUid',
+          'wardRemarks',
+          'municipalityOfficerUid',
+          'municipalityRemarks',
+          'contributionPointsAwarded',
+          'isDemoData',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'refId',
+          'applicantUid',
+          'applicantName',
+          'categoryId',
+          'serviceId',
+          'serviceTitle',
+          'municipality',
+          'wardNumber',
+          'locationDetails',
+          'notes',
+          'formFields',
+          'checkedDocuments',
+          'uploadedDocuments',
+          'requiresMunicipality',
+          'status',
+          'wardOfficerUid',
+          'wardRemarks',
+          'municipalityOfficerUid',
+          'municipalityRemarks',
+          'contributionPointsAwarded',
+          'isDemoData',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.refId is string && data.refId.size() >= 8 && data.refId.size() <= 32
+          && data.refId.matches('^IN-CS-[0-9]{4}-[A-Z0-9]{4,8}$')
+        && data.applicantUid is string && data.applicantUid.size() >= 1 && data.applicantUid.size() <= 128
+        && data.applicantName is string && data.applicantName.size() >= 2 && data.applicantName.size() <= 120
+        && isValidCategory(data.categoryId)
+        && data.serviceId is string && data.serviceId.size() >= 2 && data.serviceId.size() <= 64
+          && data.serviceId.matches('^[a-z0-9_]+$')
+        && data.serviceTitle is string && data.serviceTitle.size() >= 2 && data.serviceTitle.size() <= 140
+        && data.municipality is string && data.municipality.size() >= 2 && data.municipality.size() <= 100
+        && data.wardNumber is string && data.wardNumber.size() >= 1 && data.wardNumber.size() <= 32
+        && data.locationDetails is string && data.locationDetails.size() >= 2 && data.locationDetails.size() <= 240
+        && data.notes is string && data.notes.size() <= 1000
+        && data.formFields is map && data.formFields.size() <= 15
+        && isBoundedStringList(data.checkedDocuments, 15)
+        && isBoundedDocList(data.uploadedDocuments, 10)
+        && data.requiresMunicipality is bool
+        && isValidStatus(data.status)
+        && data.wardOfficerUid is string && data.wardOfficerUid.size() <= 128
+        && data.wardRemarks is string && data.wardRemarks.size() <= 600
+        && data.municipalityOfficerUid is string && data.municipalityOfficerUid.size() <= 128
+        && data.municipalityRemarks is string && data.municipalityRemarks.size() <= 600
+        && data.contributionPointsAwarded is int
+          && data.contributionPointsAwarded >= 0
+          && data.contributionPointsAwarded <= 50
+        && data.isDemoData is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll([
+          'recipientUid',
+          'applicationId',
+          'refId',
+          'title',
+          'message',
+          'status',
+          'isRead',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'recipientUid',
+          'applicationId',
+          'refId',
+          'title',
+          'message',
+          'status',
+          'isRead',
+          'createdAt'
+        ])
+        && data.recipientUid is string && data.recipientUid.size() >= 1 && data.recipientUid.size() <= 128
+        && data.applicationId is string && data.applicationId.size() >= 1 && data.applicationId.size() <= 128
+          && data.applicationId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.refId is string && data.refId.size() >= 8 && data.refId.size() <= 32
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 500
+        && isValidStatus(data.status)
+        && data.isRead is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'contributionPoints', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'contributionPoints', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid.size() <= 128
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.contributionPoints is int
+          && data.contributionPoints >= 0
+          && data.contributionPoints <= 100000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOfficerAssignment(data, userId) {
+      return data.keys().hasAll(['uid', 'municipality', 'assignedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'municipality', 'wardNumber', 'assignedBy', 'createdAt'])
+        && data.uid is string && data.uid == userId && data.uid.size() <= 128
+        && data.municipality is string && data.municipality.size() >= 1 && data.municipality.size() <= 100
+        && (!('wardNumber' in data) || (data.wardNumber is string && data.wardNumber.size() <= 32))
+        && data.assignedBy is string && data.assignedBy.size() >= 1 && data.assignedBy.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function immutableAppFieldsUnchanged() {
+      return incoming().refId == existing().refId
+        && incoming().applicantUid == existing().applicantUid
+        && incoming().categoryId == existing().categoryId
+        && incoming().serviceId == existing().serviceId
+        && incoming().serviceTitle == existing().serviceTitle
+        && incoming().requiresMunicipality == existing().requiresMunicipality
+        && incoming().isDemoData == existing().isDemoData
+        && incoming().createdAt == existing().createdAt;
+    }
+
+    function isNotTerminal() {
+      return existing().status != 'approved' && existing().status != 'rejected';
+    }
+
+    // ---------- Connection Probe (startup check) ----------
+    match /test/connection {
+      allow get: if isSignedIn();
+    }
+
+    // ---------- RBAC Registries (Admin-Managed Only) ----------
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isAdmin()
+        && isValidOfficerAssignment(incoming(), userId)
+        && incoming().assignedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(userId)
+        && isAdmin()
+        && isValidOfficerAssignment(incoming(), userId)
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /wardOfficers/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isAdmin()
+        && isValidOfficerAssignment(incoming(), userId)
+        && incoming().assignedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(userId)
+        && isAdmin()
+        && isValidOfficerAssignment(incoming(), userId)
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /municipalityOfficers/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isAdmin()
+        && isValidOfficerAssignment(incoming(), userId)
+        && incoming().assignedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(userId)
+        && isAdmin()
+        && isValidOfficerAssignment(incoming(), userId)
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // ---------- Citizen Profiles (Non-PII Civic Points Ledger) ----------
+    match /citizenProfiles/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isWardOfficer() || isMunicipalityOfficer());
+      allow list: if isWardOfficer() || isMunicipalityOfficer();
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidProfile(incoming(), userId)
+        && incoming().contributionPoints == 0
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isValidProfile(incoming(), userId)
+        && incoming().updatedAt == request.time
+        && (
+          // Tier 1: Admin / Officer awarding verified report points
+          (
+            (isWardOfficer() || isMunicipalityOfficer())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['contributionPoints', 'updatedAt'])
+            && incoming().contributionPoints >= existing().contributionPoints
+            && incoming().contributionPoints <= existing().contributionPoints + 50
+          )
+          // Tier 2: Owner updating display name only (never points!)
+          || (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+            && incoming().contributionPoints == existing().contributionPoints
+          )
+        );
+      allow delete: if false;
+    }
+
+    // ---------- Citizen Applications ----------
+    match /citizenApplications/{applicationId} {
+      allow get: if isValidId(applicationId)
+        && isVerifiedUser()
+        && (
+          existing().applicantUid == request.auth.uid
+          || isWardOfficer()
+          || isMunicipalityOfficer()
+        );
+
+      allow list: if isVerifiedUser()
+        && (
+          existing().applicantUid == request.auth.uid
+          || isWardOfficer()
+          || isMunicipalityOfficer()
+        );
+
+      allow create: if isValidId(applicationId)
+        && isVerifiedUser()
+        && isValidApplication(incoming())
+        && incoming().applicantUid == request.auth.uid
+        && incoming().status == 'submitted'
+        && incoming().wardOfficerUid == ''
+        && incoming().wardRemarks == ''
+        && incoming().municipalityOfficerUid == ''
+        && incoming().municipalityRemarks == ''
+        && incoming().contributionPointsAwarded == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(applicationId)
+        && isVerifiedUser()
+        && isValidApplication(incoming())
+        && immutableAppFieldsUnchanged()
+        && incoming().updatedAt == request.time
+        && (
+          // Admin override (can correct any status/remarks)
+          isAdmin()
+          // Action 1: Citizen resubmits after correction requested
+          || (
+            existing().applicantUid == request.auth.uid
+            && existing().status == 'correction_requested'
+            && incoming().status == 'submitted'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'locationDetails',
+              'notes',
+              'formFields',
+              'checkedDocuments',
+              'uploadedDocuments',
+              'status',
+              'updatedAt'
+            ])
+          )
+          // Action 2: Ward Officer reviews, requests corrections, forwards, or approves ward-level
+          || (
+            isWardOfficer()
+            && isNotTerminal()
+            && existing().status in ['submitted', 'ward_reviewing', 'correction_requested']
+            && (
+              incoming().status in ['ward_reviewing', 'correction_requested', 'forwarded_to_municipality']
+              || (incoming().status == 'approved' && existing().requiresMunicipality == false)
+            )
+            && incoming().wardOfficerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'wardOfficerUid',
+              'wardRemarks',
+              'contributionPointsAwarded',
+              'updatedAt'
+            ])
+            && (
+              incoming().contributionPointsAwarded == existing().contributionPointsAwarded
+              || (incoming().contributionPointsAwarded >= existing().contributionPointsAwarded
+                && incoming().contributionPointsAwarded <= 50)
+            )
+          )
+          // Action 3: Municipality Officer reviews forwarded apps & issues final decision
+          || (
+            isMunicipalityOfficer()
+            && isNotTerminal()
+            && existing().status == 'forwarded_to_municipality'
+            && incoming().status in ['approved', 'rejected', 'correction_requested']
+            && incoming().municipalityOfficerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status',
+              'municipalityOfficerUid',
+              'municipalityRemarks',
+              'contributionPointsAwarded',
+              'updatedAt'
+            ])
+            && (
+              incoming().contributionPointsAwarded == existing().contributionPointsAwarded
+              || (incoming().contributionPointsAwarded >= existing().contributionPointsAwarded
+                && incoming().contributionPointsAwarded <= 50)
+            )
+          )
+        );
+
+      allow delete: if isValidId(applicationId) && isAdmin();
+    }
+
+    // ---------- Citizen Notifications ----------
+    match /citizenNotifications/{notificationId} {
+      allow get: if isValidId(notificationId)
+        && isVerifiedUser()
+        && (
+          existing().recipientUid == request.auth.uid
+          || isWardOfficer()
+          || isMunicipalityOfficer()
+        );
+
+      allow list: if isVerifiedUser()
+        && (
+          existing().recipientUid == request.auth.uid
+          || isWardOfficer()
+          || isMunicipalityOfficer()
+        );
+
+      allow create: if isValidId(notificationId)
+        && isVerifiedUser()
+        && isValidNotification(incoming())
+        && incoming().isRead == false
+        && incoming().createdAt == request.time
+        && (
+          exists(/databases/$(database)/documents/citizenApplications/$(incoming().applicationId))
+          || existsAfter(/databases/$(database)/documents/citizenApplications/$(incoming().applicationId))
+        )
+        && (
+          (incoming().recipientUid == request.auth.uid && incoming().status == 'submitted')
+          || isWardOfficer()
+          || isMunicipalityOfficer()
+        );
+
+      allow update: if isValidId(notificationId)
+        && isValidNotification(incoming())
+        && isOwner(existing().recipientUid)
+        && incoming().recipientUid == existing().recipientUid
+        && incoming().applicationId == existing().applicationId
+        && incoming().refId == existing().refId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isRead']);
+
+      allow delete: if isValidId(notificationId) && (isOwner(existing().recipientUid) || isAdmin());
+    }
+
+    // ---------- Announcement System Helpers ----------
+    function isValidAnnouncementCategory(cat) {
+      return cat in [
+        'benefits',
+        'holidays',
+        'weather',
+        'agriculture',
+        'infrastructure',
+        'education',
+        'health',
+        'municipal',
+        'events'
+      ];
+    }
+
+    function isValidAnnouncementPriority(priority) {
+      return priority in ['emergency', 'important', 'general', 'information'];
+    }
+
+    function isValidLocationScope(scope) {
+      return scope in [
+        'nepal',
+        'province',
+        'district',
+        'municipality',
+        'rural_municipality',
+        'ward'
+      ];
+    }
+
+    function isValidAnnouncementStatus(status) {
+      return status in [
+        'draft',
+        'pending_approval',
+        'correction_requested',
+        'approved',
+        'published',
+        'expired',
+        'archived'
+      ];
+    }
+
+    function isValidActionKind(kind) {
+      return kind in ['none', 'service', 'infrastructure', 'environment', 'mobility', 'waste'];
+    }
+
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll([
+          'titleEn',
+          'titleNe',
+          'summaryEn',
+          'summaryNe',
+          'detailsEn',
+          'detailsNe',
+          'category',
+          'priority',
+          'locationScope',
+          'province',
+          'district',
+          'municipality',
+          'wardNumber',
+          'status',
+          'isPinned',
+          'isDemoData',
+          'issuingOffice',
+          'contactInfo',
+          'sourceUrl',
+          'eligibility',
+          'requiredDocuments',
+          'attachments',
+          'actionLabel',
+          'actionKind',
+          'actionCategoryId',
+          'actionServiceId',
+          'publishAtIso',
+          'expiresAtIso',
+          'eventDateIso',
+          'approvalRemarks',
+          'createdByUid',
+          'approvedByUid',
+          'publishedByUid',
+          'editedByUid',
+          'viewCount',
+          'uniqueReadersCount',
+          'relatedApplicationsCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'titleEn',
+          'titleNe',
+          'summaryEn',
+          'summaryNe',
+          'detailsEn',
+          'detailsNe',
+          'category',
+          'priority',
+          'locationScope',
+          'province',
+          'district',
+          'municipality',
+          'wardNumber',
+          'status',
+          'isPinned',
+          'isDemoData',
+          'issuingOffice',
+          'contactInfo',
+          'sourceUrl',
+          'eligibility',
+          'requiredDocuments',
+          'attachments',
+          'actionLabel',
+          'actionKind',
+          'actionCategoryId',
+          'actionServiceId',
+          'publishAtIso',
+          'expiresAtIso',
+          'eventDateIso',
+          'approvalRemarks',
+          'createdByUid',
+          'approvedByUid',
+          'publishedByUid',
+          'editedByUid',
+          'viewCount',
+          'uniqueReadersCount',
+          'relatedApplicationsCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.titleEn is string && data.titleEn.size() >= 2 && data.titleEn.size() <= 180
+        && data.titleNe is string && data.titleNe.size() <= 220
+        && data.summaryEn is string && data.summaryEn.size() >= 2 && data.summaryEn.size() <= 400
+        && data.summaryNe is string && data.summaryNe.size() <= 500
+        && data.detailsEn is string && data.detailsEn.size() >= 2 && data.detailsEn.size() <= 4000
+        && data.detailsNe is string && data.detailsNe.size() <= 5000
+        && isValidAnnouncementCategory(data.category)
+        && isValidAnnouncementPriority(data.priority)
+        && isValidLocationScope(data.locationScope)
+        && data.province is string && data.province.size() <= 80
+        && data.district is string && data.district.size() <= 80
+        && data.municipality is string && data.municipality.size() <= 120
+        && data.wardNumber is string && data.wardNumber.size() <= 32
+        && isValidAnnouncementStatus(data.status)
+        && data.isPinned is bool
+        && data.isDemoData is bool
+        && data.issuingOffice is string && data.issuingOffice.size() >= 2 && data.issuingOffice.size() <= 160
+        && data.contactInfo is string && data.contactInfo.size() <= 240
+        && data.sourceUrl is string && data.sourceUrl.size() <= 300
+        && data.eligibility is string && data.eligibility.size() <= 1000
+        && isBoundedStringList(data.requiredDocuments, 15)
+        && isBoundedDocList(data.attachments, 10)
+        && data.actionLabel is string && data.actionLabel.size() <= 80
+        && isValidActionKind(data.actionKind)
+        && data.actionCategoryId is string && data.actionCategoryId.size() <= 40
+        && data.actionServiceId is string && data.actionServiceId.size() <= 64
+        && data.publishAtIso is string && data.publishAtIso.size() <= 40
+        && data.expiresAtIso is string && data.expiresAtIso.size() <= 40
+        && data.eventDateIso is string && data.eventDateIso.size() <= 40
+        && data.approvalRemarks is string && data.approvalRemarks.size() <= 600
+        && data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128
+        && data.approvedByUid is string && data.approvedByUid.size() <= 128
+        && data.publishedByUid is string && data.publishedByUid.size() <= 128
+        && data.editedByUid is string && data.editedByUid.size() <= 128
+        && data.viewCount is int && data.viewCount >= 0 && data.viewCount <= 10000000
+        && data.uniqueReadersCount is int && data.uniqueReadersCount >= 0 && data.uniqueReadersCount <= 10000000
+        && data.relatedApplicationsCount is int && data.relatedApplicationsCount >= 0 && data.relatedApplicationsCount <= 10000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnnouncementUserState(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'readIds',
+          'savedIds',
+          'viewedIds',
+          'dismissedBannerIds',
+          'subscribedCategories',
+          'province',
+          'district',
+          'municipality',
+          'wardNumber',
+          'preferredLanguage',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'readIds',
+          'savedIds',
+          'viewedIds',
+          'dismissedBannerIds',
+          'subscribedCategories',
+          'province',
+          'district',
+          'municipality',
+          'wardNumber',
+          'preferredLanguage',
+          'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && data.uid.size() <= 128
+        && isBoundedStringList(data.readIds, 200)
+        && isBoundedStringList(data.savedIds, 100)
+        && isBoundedStringList(data.viewedIds, 200)
+        && isBoundedStringList(data.dismissedBannerIds, 50)
+        && isBoundedStringList(data.subscribedCategories, 12)
+        && data.province is string && data.province.size() <= 80
+        && data.district is string && data.district.size() <= 80
+        && data.municipality is string && data.municipality.size() <= 120
+        && data.wardNumber is string && data.wardNumber.size() <= 32
+        && data.preferredLanguage in ['en', 'ne']
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAnnouncementAuditLog(data) {
+      return data.keys().hasAll([
+          'announcementId',
+          'actorUid',
+          'action',
+          'fromStatus',
+          'toStatus',
+          'remarks',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'announcementId',
+          'actorUid',
+          'action',
+          'fromStatus',
+          'toStatus',
+          'remarks',
+          'createdAt'
+        ])
+        && data.announcementId is string && isValidId(data.announcementId)
+        && data.actorUid is string && data.actorUid.size() >= 1 && data.actorUid.size() <= 128
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 60
+        && data.fromStatus is string && data.fromStatus.size() <= 40
+        && data.toStatus is string && data.toStatus.size() <= 40
+        && data.remarks is string && data.remarks.size() <= 600
+        && data.createdAt is timestamp;
+    }
+
+    // ---------- Official Announcements ----------
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId)
+        && isVerifiedUser()
+        && (
+          existing().status in ['published', 'expired', 'archived']
+          || isWardOfficer()
+          || isMunicipalityOfficer()
+        );
+
+      allow list: if isVerifiedUser()
+        && (
+          existing().status in ['published', 'expired', 'archived']
+          || isWardOfficer()
+          || isMunicipalityOfficer()
+        );
+
+      allow create: if isValidId(announcementId)
+        && isVerifiedUser()
+        && (isWardOfficer() || isMunicipalityOfficer())
+        && isValidAnnouncement(incoming())
+        && incoming().createdByUid == request.auth.uid
+        && incoming().viewCount == 0
+        && incoming().uniqueReadersCount == 0
+        && incoming().relatedApplicationsCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().status in ['draft', 'pending_approval', 'approved', 'published'])
+          || incoming().status in ['draft', 'pending_approval']
+        );
+
+      allow update: if isValidId(announcementId)
+        && isVerifiedUser()
+        && isValidAnnouncement(incoming())
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Admin full lifecycle management
+          isAdmin()
+          // Municipality Officer can edit, approve, reject/request corrections, publish, archive, pin
+          || (
+            isMunicipalityOfficer()
+            && incoming().editedByUid == request.auth.uid
+            && incoming().viewCount == existing().viewCount
+            && incoming().uniqueReadersCount == existing().uniqueReadersCount
+            && incoming().relatedApplicationsCount == existing().relatedApplicationsCount
+          )
+          // Ward Officer can draft/edit/submit for approval/publish approved ward-scoped notices
+          || (
+            isWardOfficer()
+            && incoming().editedByUid == request.auth.uid
+            && incoming().viewCount == existing().viewCount
+            && incoming().uniqueReadersCount == existing().uniqueReadersCount
+            && incoming().relatedApplicationsCount == existing().relatedApplicationsCount
+            && (
+              incoming().status in ['draft', 'pending_approval', 'correction_requested']
+              || (
+                existing().locationScope == 'ward'
+                && incoming().locationScope == 'ward'
+                && incoming().status in ['published', 'archived', 'expired']
+              )
+            )
+          )
+          // Verified citizen recording a view (monotonic +1 only)
+          || (
+            existing().status in ['published', 'expired', 'archived']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['viewCount', 'uniqueReadersCount', 'updatedAt'])
+            && incoming().viewCount == existing().viewCount + 1
+            && incoming().uniqueReadersCount >= existing().uniqueReadersCount
+            && incoming().uniqueReadersCount <= existing().uniqueReadersCount + 1
+          )
+          // Verified citizen linking a submitted service application (monotonic +1 only)
+          || (
+            existing().status == 'published'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['relatedApplicationsCount', 'updatedAt'])
+            && incoming().relatedApplicationsCount == existing().relatedApplicationsCount + 1
+          )
+        );
+
+      allow delete: if isValidId(announcementId) && isAdmin();
+    }
+
+    // ---------- Per-Citizen Announcement State & Preferences ----------
+    match /announcementUserState/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidAnnouncementUserState(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidAnnouncementUserState(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // ---------- Announcement Audit Logs (Immutable) ----------
+    match /announcementAuditLogs/{logId} {
+      allow get: if isValidId(logId) && (isWardOfficer() || isMunicipalityOfficer());
+      allow list: if isWardOfficer() || isMunicipalityOfficer();
+      allow create: if isValidId(logId)
+        && (isWardOfficer() || isMunicipalityOfficer())
+        && isValidAnnouncementAuditLog(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}

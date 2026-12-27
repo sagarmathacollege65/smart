@@ -1,0 +1,250 @@
+import type { BottleMachine, BottleMachineStatus } from '../types/modules.ts';
+import {
+  MY_HOME_LOCATION,
+  NEPAL_PROVINCES,
+  polygonToSvgPoints,
+  projectLonLat,
+  SVG_HEIGHT,
+  SVG_WIDTH,
+} from '../utils/nepalGeo.ts';
+
+interface NepalBottleMapProps {
+  machines: BottleMachine[];
+  selectedId: string;
+  darkMode?: boolean;
+  onSelectMachine: (machineId: string) => void;
+}
+
+function getStatusColor(status: BottleMachineStatus): string {
+  if (status === 'online') return '#0F766E';
+  if (status === 'almost_full') return '#D97706';
+  return '#64748B';
+}
+
+export function NepalBottleMap({
+  machines,
+  selectedId,
+  darkMode = false,
+  onSelectMachine,
+}: NepalBottleMapProps) {
+  const labelHalo = darkMode ? '#0B1120' : '#FFFFFF';
+  const selectedMachine = machines.find((m) => m.id === selectedId) ?? machines[0];
+  const homePt = projectLonLat(MY_HOME_LOCATION.lon, MY_HOME_LOCATION.lat);
+
+  return (
+    <div className="bg-white dark:bg-[#0F172A] border border-[#CBD5E1] dark:border-[#1E293B] rounded-xl p-4 sm:p-5 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-base sm:text-lg font-bold text-[#0F172A] dark:text-[#F8FAFC]">
+            Nepal Bottle-to-Coin Machine Map
+          </h2>
+          <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+            Select any reverse-vending machine across all 7 provinces to inspect capacity and redeem NPR.
+          </p>
+        </div>
+
+        <ul className="flex flex-wrap items-center gap-3 text-xs font-medium text-[#334155] dark:text-[#CBD5E1]">
+          <li className="inline-flex items-center gap-1.5">
+            <span className="w-3 h-3 rounded-full bg-[#1E40AF] ring-2 ring-[#1E40AF]/25" aria-hidden="true" />
+            <span>My Location (Butwal)</span>
+          </li>
+          <li className="inline-flex items-center gap-1.5">
+            <span className="w-3 h-3 rounded-full bg-[#0F766E]" aria-hidden="true" />
+            <span>Online</span>
+          </li>
+          <li className="inline-flex items-center gap-1.5">
+            <span className="w-3 h-3 rounded-full bg-[#D97706]" aria-hidden="true" />
+            <span>Almost Full</span>
+          </li>
+          <li className="inline-flex items-center gap-1.5">
+            <span className="w-3 h-3 rounded-full bg-[#64748B]" aria-hidden="true" />
+            <span>Maintenance</span>
+          </li>
+        </ul>
+      </div>
+
+      <div className="rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#0B1120] overflow-hidden">
+        <svg
+          viewBox={`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`}
+          role="img"
+          aria-label="Interactive map of Nepal showing bottle-to-coin recycling machine locations across all seven provinces, with Butwal in Lumbini marked as My Location"
+          className="w-full h-auto block select-none"
+        >
+          {/* Subtle graticule */}
+          {[115, 230, 345].map((y) => (
+            <line
+              key={`lat-${y}`}
+              x1={0}
+              y1={y}
+              x2={SVG_WIDTH}
+              y2={y}
+              stroke={darkMode ? '#1E293B' : '#E2E8F0'}
+              strokeWidth={1}
+              strokeDasharray="4 6"
+            />
+          ))}
+          {[180, 360, 540, 720].map((x) => (
+            <line
+              key={`lon-${x}`}
+              x1={x}
+              y1={0}
+              x2={x}
+              y2={SVG_HEIGHT}
+              stroke={darkMode ? '#1E293B' : '#E2E8F0'}
+              strokeWidth={1}
+              strokeDasharray="4 6"
+            />
+          ))}
+
+          {/* 7 Province silhouettes */}
+          {NEPAL_PROVINCES.map((prov) => {
+            const center = projectLonLat(prov.center[0], prov.center[1]);
+            const isActiveProv = selectedMachine?.provinceId === prov.id;
+            return (
+              <g key={prov.id}>
+                <polygon
+                  points={polygonToSvgPoints(prov.polygon)}
+                  fill={
+                    isActiveProv
+                      ? darkMode
+                        ? 'rgba(15, 118, 110, 0.24)'
+                        : 'rgba(15, 118, 110, 0.12)'
+                      : darkMode
+                        ? 'rgba(226, 232, 240, 0.08)'
+                        : 'rgba(241, 245, 249, 0.90)'
+                  }
+                  stroke={
+                    isActiveProv
+                      ? darkMode
+                        ? 'rgba(45, 212, 191, 0.65)'
+                        : 'rgba(15, 118, 110, 0.55)'
+                      : darkMode
+                        ? 'rgba(148, 163, 184, 0.35)'
+                        : 'rgba(148, 163, 184, 0.65)'
+                  }
+                  strokeWidth={isActiveProv ? 2.1 : 1.2}
+                  strokeLinejoin="round"
+                />
+                <text
+                  x={center.x}
+                  y={center.y - 4}
+                  textAnchor="middle"
+                  className="pointer-events-none"
+                  fill={darkMode ? '#CBD5E1' : '#475569'}
+                  stroke={labelHalo}
+                  strokeWidth={3}
+                  strokeLinejoin="round"
+                  paintOrder="stroke fill"
+                  fontSize={11.5}
+                  fontWeight={600}
+                  opacity={0.82}
+                >
+                  {prov.name}
+                </text>
+              </g>
+            );
+          })}
+
+          {/* Subtle home halo on Butwal */}
+          <circle
+            cx={homePt.x}
+            cy={homePt.y}
+            r={16}
+            fill="#1E40AF"
+            fillOpacity={0.12}
+            stroke="#1E40AF"
+            strokeWidth={1.3}
+            strokeDasharray="3 2"
+            className="pointer-events-none"
+          />
+
+          {/* Machine pins */}
+          {machines.map((machine) => {
+            const pt = projectLonLat(machine.lonLat[0], machine.lonLat[1]);
+            const isSelected = machine.id === selectedId;
+            const pinColor = machine.isHomeHub ? '#1E40AF' : getStatusColor(machine.status);
+
+            const labelCfg: { dx: number; dy: number; anchor: 'start' | 'middle' | 'end' } =
+              machine.city === 'Kathmandu'
+                ? { dx: 11, dy: -2, anchor: 'start' }
+                : machine.city === 'Lalitpur'
+                  ? { dx: 0, dy: 21, anchor: 'middle' }
+                  : machine.city === 'Pokhara'
+                    ? { dx: 11, dy: 3, anchor: 'start' }
+                    : machine.city === 'Butwal'
+                      ? { dx: 0, dy: -20, anchor: 'middle' }
+                      : machine.city === 'Lumbini'
+                        ? { dx: -9, dy: 16, anchor: 'end' }
+                        : { dx: 0, dy: 17, anchor: 'middle' };
+
+            return (
+              <g
+                key={machine.id}
+                role="button"
+                tabIndex={0}
+                aria-label={`${machine.name} (${machine.city}), ${machine.status.replace('_', ' ')}`}
+                onClick={() => onSelectMachine(machine.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onSelectMachine(machine.id);
+                  }
+                }}
+                className="cursor-pointer focus:outline-none"
+              >
+                {isSelected && (
+                  <circle
+                    cx={pt.x}
+                    cy={pt.y}
+                    r={13}
+                    fill={pinColor}
+                    fillOpacity={0.22}
+                    stroke={pinColor}
+                    strokeWidth={2}
+                  />
+                )}
+                <circle
+                  cx={pt.x}
+                  cy={pt.y}
+                  r={isSelected ? 7.5 : machine.isHomeHub ? 6.8 : 6}
+                  fill={pinColor}
+                  stroke="#FFFFFF"
+                  strokeWidth={1.8}
+                />
+                <text
+                  x={pt.x + labelCfg.dx}
+                  y={pt.y + labelCfg.dy}
+                  textAnchor={labelCfg.anchor}
+                  fill={
+                    machine.isHomeHub
+                      ? darkMode
+                        ? '#93C5FD'
+                        : '#1E40AF'
+                      : darkMode
+                        ? '#F1F5F9'
+                        : '#0F172A'
+                  }
+                  stroke={labelHalo}
+                  strokeWidth={3.5}
+                  strokeLinejoin="round"
+                  paintOrder="stroke fill"
+                  fontSize={machine.isHomeHub ? 11 : 10.5}
+                  fontWeight={machine.isHomeHub || isSelected ? 700 : 600}
+                >
+                  {machine.isHomeHub ? 'Butwal (My Location)' : machine.city}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+
+        <div className="px-3.5 py-2 border-t border-[#E2E8F0] dark:border-[#1E293B] bg-white/90 dark:bg-[#0F172A]/90 flex flex-wrap items-center justify-between gap-2 text-xs text-[#475569] dark:text-[#94A3B8]">
+          <span>
+            Selected: <strong className="text-[#0F172A] dark:text-[#F8FAFC]">{selectedMachine?.code}</strong> · {selectedMachine?.city}
+          </span>
+          <span>9 demo reverse-vending kiosks across Nepal</span>
+        </div>
+      </div>
+    </div>
+  );
+}
